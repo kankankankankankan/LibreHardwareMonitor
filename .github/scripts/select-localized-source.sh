@@ -5,6 +5,7 @@ upstream=LibreHardwareMonitor/LibreHardwareMonitor
 remote="https://github.com/$upstream.git"
 baseline=825536d1f9fbee053c1bd93a3f43dc3d562bcf88
 patch_ref=HEAD:.github/patches/zh-CN.patch
+patch_hash=$(git show "$patch_ref" | sha256sum)
 
 apply_localization() {
   local destination=$1
@@ -16,7 +17,13 @@ if [[ "$CHECK_UPSTREAM" != true ]]; then
   [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
   [[ -z "$(git status --porcelain)" ]]
   apply_localization .
-  printf 'path=.\nartifact=localized-%s-%s-%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+  short_sha=${GITHUB_SHA:0:7}
+  {
+    printf 'path=.\nartifact=localized-%s-%s-%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+    printf 'release_tag=zh-CN-%s\n' "$short_sha"
+    printf 'release_title=LibreHardwareMonitor 中文版 %s\n' "$short_sha"
+    printf 'release_prerelease=true\nsource_commit=%s\npatch_hash=%s\n' "$GITHUB_SHA" "${patch_hash%% *}"
+  } >> "$GITHUB_OUTPUT"
   exit 0
 fi
 
@@ -48,7 +55,6 @@ else
   [[ "$ancestry_status" == 1 ]] || exit "$ancestry_status"
 fi
 
-patch_hash=$(git show "$patch_ref" | sha256sum)
 artifact="localized-upstream-$commit-${patch_hash%% *}"
 existing=$(gh api --method GET --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts" \
   -f name="$artifact" --jq '.artifacts[] | select(.expired == false) | .name')
@@ -62,5 +68,11 @@ if ! apply_localization upstream-source; then
   echo "::error::Chinese patch conflicts with official release $tag ($commit). Update the patch; no build was published."
   exit 1
 fi
-printf 'path=upstream-source\nartifact=%s\n' "$artifact" >> "$GITHUB_OUTPUT"
+short_commit=${commit:0:7}
+{
+  printf 'path=upstream-source\nartifact=%s\n' "$artifact"
+  printf 'release_tag=%s-zh-CN-%s\n' "$tag" "$short_commit"
+  printf 'release_title=LibreHardwareMonitor %s 中文版 %s\n' "$tag" "$short_commit"
+  printf 'release_prerelease=false\nsource_commit=%s\npatch_hash=%s\n' "$commit" "${patch_hash%% *}"
+} >> "$GITHUB_OUTPUT"
 printf 'Building official release %s (%s), patch SHA-256 %s.\n' "$tag" "$commit" "${patch_hash%% *}" >> "$GITHUB_STEP_SUMMARY"

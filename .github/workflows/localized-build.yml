@@ -12,7 +12,7 @@ on:
     - cron: '23 */6 * * *'
 
 permissions:
-  contents: read
+  contents: write
   actions: read
 
 concurrency:
@@ -66,12 +66,44 @@ jobs:
           $resource = 'bin/Release/Avalonia/win-x64/zh-CN/LibreHardwareMonitor.Avalonia.Localization.resources.dll'
           if (!(Test-Path -PathType Leaf $resource)) { throw "Missing Chinese resource assembly: $resource" }
 
+      - name: Package release archives
+        if: steps.source.outputs.path != ''
+        shell: pwsh
+        run: |
+          $stamp = '${{ steps.source.outputs.source_commit }}'.Substring(0, 7)
+          $output = 'release-assets'
+          $sourceRoot = '${{ steps.source.outputs.path }}'
+          New-Item -ItemType Directory -Path $output -Force | Out-Null
+          $packages = @(
+            @{ Name = 'LibreHardwareMonitor-WinForms-net472-win-x64'; Source = Join-Path $sourceRoot 'bin/Release/net472' },
+            @{ Name = 'LibreHardwareMonitor-WinForms-net10-win-x64'; Source = Join-Path $sourceRoot 'bin/Release/net10.0-windows' },
+            @{ Name = 'LibreHardwareMonitor-Avalonia-win-x64'; Source = Join-Path $sourceRoot 'bin/Release/Avalonia/win-x64' }
+          )
+          foreach ($package in $packages) {
+            $source = (Resolve-Path -LiteralPath $package.Source).Path
+            $archive = Join-Path $output "$($package.Name)-$stamp.zip"
+            Compress-Archive -Path (Join-Path $source '*') -DestinationPath $archive -Force
+          }
+          $archives = @(Get-ChildItem -Path $output -Filter '*.zip')
+          $archives | Select-Object Name, Length
+          if ($archives.Count -ne 3) { throw 'Expected three release archives.' }
+
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: steps.source.outputs.path != ''
         with:
           name: ${{ steps.source.outputs.artifact }}
-          path: |
-            ${{ steps.source.outputs.path }}/bin/Release/net472
-            ${{ steps.source.outputs.path }}/bin/Release/net10.0-windows
-            ${{ steps.source.outputs.path }}/bin/Release/Avalonia/win-x64
+          path: release-assets/*.zip
           if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: steps.source.outputs.path != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RELEASE_TAG: ${{ steps.source.outputs.release_tag }}
+          RELEASE_TITLE: ${{ steps.source.outputs.release_title }}
+          RELEASE_PRERELEASE: ${{ steps.source.outputs.release_prerelease }}
+          SOURCE_COMMIT: ${{ steps.source.outputs.source_commit }}
+          PATCH_HASH: ${{ steps.source.outputs.patch_hash }}
+        run: bash .github/scripts/publish-release.sh release-assets
