@@ -1,6 +1,6 @@
 ## 中文本地化自动构建
 
-仓库地址：<https://github.com/kankankankankankan/LibreHardwareMonitor-zh-CN>。
+仓库地址：<https://github.com/kankankankankankan/LibreHardwareMonitor>。
 
 本仓库以 [`LibreHardwareMonitor/LibreHardwareMonitor`](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) 的 `825536d1f9fbee053c1bd93a3f43dc3d562bcf88` 为基线，保留官方源码，并在构建时应用简体中文补丁。不要向工作树预先应用补丁；否则构建任务应用到干净检出时可能失败。
 

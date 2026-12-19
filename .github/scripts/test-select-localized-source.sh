@@ -50,6 +50,12 @@ run_case() (
   git add -f .github/patches/zh-CN.patch
   git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm 'Track localization patch'
   GITHUB_SHA=$(git rev-parse HEAD)
+  if [[ "$label" == local-crlf ]]; then
+    git config core.autocrlf true
+    mv .github/patches/zh-CN.patch "$scratch/local-crlf.original"
+    git checkout-index --all --force
+    git ls-files --eol .github/patches/zh-CN.patch | grep -F 'w/crlf'
+  fi
   export GITHUB_OUTPUT="$scratch/$label.outputs" GITHUB_STEP_SUMMARY="$scratch/$label.summary"
   if bash "$selector" >"$scratch/$label.log" 2>&1; then status=success; else status=failure; fi
   if [[ "$status" != "$expected" ]]; then
@@ -84,6 +90,7 @@ run_case() (
 
 stable='{"tag_name":"v90.0.0","draft":false,"prerelease":false}'
 run_case local false success local '{}'
+run_case local-crlf false success local '{}'
 run_case covered true success 'already covered' '{"tag_name":"v0.9.6","draft":false,"prerelease":false}'
 run_case compatible true success new "$stable"
 run_case expired true success new "$stable" '{"artifacts":[{"name":"fixture","expired":true}]}'
