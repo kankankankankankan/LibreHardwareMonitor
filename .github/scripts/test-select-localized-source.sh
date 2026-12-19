@@ -7,9 +7,10 @@ trap 'rm -r -- "$scratch"' EXIT
 selector="$source_root/.github/scripts/select-localized-source.sh"
 patch="$source_root/.github/patches/zh-CN.patch"
 
-git clone -q --no-local "$source_root" "$scratch/official"
+git clone -q --no-local --no-tags "$source_root" "$scratch/official"
 baseline=825536d1f9fbee053c1bd93a3f43dc3d562bcf88
 git -C "$scratch/official" switch -q --detach "$baseline"
+git -C "$scratch/official" tag v0.9.6 "$baseline"
 git -C "$scratch/official" -c user.name=Fixture -c user.email=fixture@example.invalid \
   commit --allow-empty -qm 'Compatible upstream candidate'
 candidate=$(git -C "$scratch/official" rev-parse HEAD)
@@ -42,7 +43,7 @@ run_case() (
   MOCK_ARTIFACTS='{"artifacts":[]}'
   if [[ $# -ge 6 ]]; then MOCK_ARTIFACTS=$6; fi
   export MOCK_ARTIFACTS
-  git clone -q --no-local "$source_root" "$scratch/$label"
+  git clone -q --no-local --no-tags "$source_root" "$scratch/$label"
   cd "$scratch/$label"
   git switch -q --detach "$baseline"
   mkdir -p .github/patches

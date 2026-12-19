@@ -10,11 +10,11 @@
 
 更新上游失败时：如果发行已经被基线历史覆盖，任务会跳过；如果相同源码与补丁已有可下载产物，任务会跳过；如果中文补丁与该发行冲突，任务直接失败，不会上传残缺产物。更新 `.github/patches/zh-CN.patch` 后，下一个稳定发行可重新构建并生成新的产物名称。
 
-离线验证源码选择和 Release 发布逻辑，可在安装 Git、Bash、`jq` 和 `sha256sum` 的类 Unix 环境运行：
+请在全新克隆的仓库根目录离线验证源码选择和 Release 发布逻辑。类 Unix 环境需安装 Git、Bash、`jq` 和 `sha256sum`；测试夹具自建所需标签，不依赖克隆中已有的上游标签。
 
 ```sh
 bash .github/scripts/test-select-localized-source.sh
 bash .github/scripts/test-publish-release.sh
 ```
 
-工作流已在 Windows 2022 云端 runner 验证编译和资源检查；Windows 真机上的界面与硬件交互尚未验证。Releases 和 Actions 中是携带完整目录的 ZIP 程序包，不是安装器。
+工作流已在 Windows 2022 云端 runner 成功编译和打包，并已从 Releases 下载核对三套 ZIP 的可执行文件及 `zh-CN` 资源。Windows 真机上的界面与硬件交互尚未验证。Releases 和 Actions 中是携带完整目录的 ZIP 程序包，不是安装器。
