@@ -27,6 +27,7 @@ namespace LibreHardwareMonitor.Windows.Forms.Utilities;
 
 public class HttpServer
 {
+    private const string ResourceNamespace = "LibreHardwareMonitor.Windows.Forms.Resources";
     private readonly HttpListener _listener;
     private readonly object _requestLock = new();
     private readonly Node _root;
@@ -572,7 +573,7 @@ public class HttpServer
     private async Task ServeResourceFileAsync(HttpListenerResponse response, string name, string ext)
     {
         // resource names do not support the hyphen
-        name = Assembly.GetExecutingAssembly().GetName().Name + ".Resources." +
+        name = ResourceNamespace + "." +
                name.Replace("custom-theme", "custom_theme");
 
         string[] names = Assembly.GetExecutingAssembly().GetManifestResourceNames();
@@ -613,7 +614,7 @@ public class HttpServer
 
     private async Task ServeResourceImageAsync(HttpListenerResponse response, string name)
     {
-        name = Assembly.GetExecutingAssembly().GetName().Name + ".Resources." + name;
+        name = ResourceNamespace + "." + name;
 
         string[] names = Assembly.GetExecutingAssembly().GetManifestResourceNames();
 

@@ -31,6 +31,7 @@ bash "$script_dir/publish-release.sh" "$scratch/assets"
 grep -F 'release create zh-CN-abcdef0' "$MOCK_LOG"
 grep -F -- '--prerelease' "$MOCK_LOG"
 grep -F -- '--target abcdef0123456789abcdef0123456789abcdef01' "$MOCK_LOG"
+grep -F 'LibreHardwareMonitor-Windows-x64-net472.zip' "$MOCK_LOG"
 
 export MOCK_EXISTING_TAG="$RELEASE_TAG"
 export MOCK_LOG="$scratch/update.log"

@@ -52,8 +52,9 @@ jobs:
           dotnet build LibreHardwareMonitor.Windows.Forms/LibreHardwareMonitor.Windows.Forms.csproj -c Release -p:Platform=x64
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           foreach ($framework in 'net472', 'net10.0-windows') {
-            $resource = "bin/Release/$framework/zh-CN/LibreHardwareMonitor.Windows.Forms.resources.dll"
+            $resource = "bin/Release/$framework/zh-CN/LibreHardwareMonitor.resources.dll"
             if (!(Test-Path -PathType Leaf $resource)) { throw "Missing Chinese resource assembly: $resource" }
+            if (!(Test-Path -PathType Leaf "bin/Release/$framework/LibreHardwareMonitor.exe")) { throw "Missing application executable for $framework" }
           }
 
       - name: Publish Avalonia x64
@@ -65,23 +66,23 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $resource = 'bin/Release/Avalonia/win-x64/zh-CN/LibreHardwareMonitor.Avalonia.Localization.resources.dll'
           if (!(Test-Path -PathType Leaf $resource)) { throw "Missing Chinese resource assembly: $resource" }
+          if (!(Test-Path -PathType Leaf 'bin/Release/Avalonia/win-x64/LibreHardwareMonitor.exe')) { throw 'Missing LibreHardwareMonitor.exe for Avalonia' }
 
       - name: Package release archives
         if: steps.source.outputs.path != ''
         shell: pwsh
         run: |
-          $stamp = '${{ steps.source.outputs.source_commit }}'.Substring(0, 7)
           $output = 'release-assets'
           $sourceRoot = '${{ steps.source.outputs.path }}'
           New-Item -ItemType Directory -Path $output -Force | Out-Null
           $packages = @(
-            @{ Name = 'LibreHardwareMonitor-WinForms-net472-win-x64'; Source = Join-Path $sourceRoot 'bin/Release/net472' },
-            @{ Name = 'LibreHardwareMonitor-WinForms-net10-win-x64'; Source = Join-Path $sourceRoot 'bin/Release/net10.0-windows' },
-            @{ Name = 'LibreHardwareMonitor-Avalonia-win-x64'; Source = Join-Path $sourceRoot 'bin/Release/Avalonia/win-x64' }
+            @{ Name = 'LibreHardwareMonitor-Windows-x64-net472'; Source = Join-Path $sourceRoot 'bin/Release/net472' },
+            @{ Name = 'LibreHardwareMonitor-Windows-x64-net10'; Source = Join-Path $sourceRoot 'bin/Release/net10.0-windows' },
+            @{ Name = 'LibreHardwareMonitor-Avalonia-Windows-x64'; Source = Join-Path $sourceRoot 'bin/Release/Avalonia/win-x64' }
           )
           foreach ($package in $packages) {
             $source = (Resolve-Path -LiteralPath $package.Source).Path
-            $archive = Join-Path $output "$($package.Name)-$stamp.zip"
+            $archive = Join-Path $output "$($package.Name).zip"
             Compress-Archive -Path (Join-Path $source '*') -DestinationPath $archive -Force
           }
           $archives = @(Get-ChildItem -Path $output -Filter '*.zip')

@@ -21,7 +21,7 @@ if [[ ${#assets[@]} -ne 3 ]]; then
   exit 1
 fi
 
-notes=$(printf 'Windows x64 简体中文构建。\n\n- 源码提交：`%s`\n- 中文补丁 SHA-256：`%s`\n- 包含 WinForms `net472`、`net10.0-windows` 和 Avalonia `win-x64`。\n- 下载后请完整解压，并保留 `zh-CN` 子目录。\n' "$SOURCE_COMMIT" "$PATCH_HASH")
+notes=$(printf 'Windows x64 简体中文构建，三个 ZIP 解压后均以 `LibreHardwareMonitor.exe` 启动。\n\n- 普通 Windows 10/11 x64 用户推荐下载 `LibreHardwareMonitor-Windows-x64-net472.zip`（WinForms，.NET Framework 4.7.2，兼容性最好）。\n- `LibreHardwareMonitor-Windows-x64-net10.zip` 为 WinForms .NET 10 版本，需要本机安装 .NET 10 Desktop Runtime。\n- `LibreHardwareMonitor-Avalonia-Windows-x64.zip` 为 Avalonia 界面，需要本机安装 .NET 10 Runtime。\n- 下载后请完整解压，并保留 `zh-CN` 子目录。\n\n源码提交：`%s`\n\n中文补丁 SHA-256：`%s`\n' "$SOURCE_COMMIT" "$PATCH_HASH")
 
 existing_tags=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --jq '.[].tag_name')
 if grep -Fxq "$RELEASE_TAG" <<< "$existing_tags"; then
