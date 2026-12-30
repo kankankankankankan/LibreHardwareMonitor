@@ -36,6 +36,13 @@ or [here (Avalonia)](https://nightly.link/LibreHardwareMonitor/LibreHardwareMoni
 The LibreHardwareMonitor team welcomes feedback and contributions!<br/>
 You can check if it works properly on your motherboard. For many manufacturers, the way of reading data differs a bit, so if you notice any inaccuracies, please send us a pull request. If you have any suggestions or improvements, don't hesitate to create an issue.
 
+### HTTP data API
+
+When the Windows Forms web server is enabled, third-party tools can read the stable JSON endpoint `GET /api/v1/sensors`.
+It returns a flat `sensors` array with `id`, `name`, `type`, `hardware`, `value`, `min`, and `max` fields.
+Numeric fields use JSON numbers and report unavailable, `NaN`, or infinite readings as `null`.
+The existing `/data.json`, `/Sensor`, and `/metrics` endpoints remain available for compatibility.
+
 ### Which .NET versions are supported?
 
 | Target | Library | Windows.Forms | Avalonia |

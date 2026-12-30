@@ -315,7 +315,17 @@ public sealed partial class MainForm : Form
         _runWebServer.Changed += delegate
         {
             if (_runWebServer.Value)
-                Server.StartHttpListener();
+            {
+                if (!Server.StartHttpListener())
+                {
+                    MessageBox.Show(this,
+                                    "The web server could not be started: " + (Server.LastStartError ?? "unknown error"),
+                                    "Web Server",
+                                    MessageBoxButtons.OK,
+                                    MessageBoxIcon.Error);
+                    _runWebServer.Value = false;
+                }
+            }
             else
                 Server.StopHttpListener();
         };

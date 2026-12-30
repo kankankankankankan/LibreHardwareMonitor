@@ -28,6 +28,7 @@ namespace LibreHardwareMonitor.Windows.Forms.Utilities;
 public class HttpServer
 {
     private const string ResourceNamespace = "LibreHardwareMonitor.Windows.Forms.Resources";
+    private static readonly System.Text.Json.JsonSerializerOptions JsonOptions = new();
     private readonly HttpListener _listener;
     private readonly object _requestLock = new();
     private readonly Node _root;
@@ -78,6 +79,8 @@ public class HttpServer
 
     public int ListenerPort { get; set; }
 
+    public string LastStartError { get; private set; }
+
     public void SetPassword(string plainPassword)
     {
         PasswordSHA256 = ComputeSHA256(plainPassword);
@@ -99,6 +102,8 @@ public class HttpServer
 
         try
         {
+            LastStartError = null;
+
             if (_listener.IsListening)
                 return true;
 
@@ -131,8 +136,9 @@ public class HttpServer
             _cts = new CancellationTokenSource();
             _listenerTask = Task.Run(() => ProcessRequestsAsync(_cts.Token));
         }
-        catch (Exception)
+        catch (Exception exception)
         {
+            LastStartError = exception.Message;
             return false;
         }
 
@@ -314,9 +320,9 @@ public class HttpServer
                     case "Set":
                         throw new ArgumentNullException("No value provided");
                     case "Get":
-                        result["value"] = sNode.Sensor.Value;
-                        result["min"] = sNode.Sensor.Min;
-                        result["max"] = sNode.Sensor.Max;
+                        result["value"] = ToJsonNumber(sNode.Sensor.Value);
+                        result["min"] = ToJsonNumber(sNode.Sensor.Min);
+                        result["max"] = ToJsonNumber(sNode.Sensor.Max);
                         result["format"] = sNode.Format;
                         break;
                     default:
@@ -341,7 +347,7 @@ public class HttpServer
     {
         string action = HttpUtility.ParseQueryString(request.Url.Query)["action"];
         if ((action == null || string.Equals(action, "Get", StringComparison.OrdinalIgnoreCase)) &&
-            !request.RawUrl.Contains("ResetAllMinMax", StringComparison.OrdinalIgnoreCase))
+            !string.Equals(GetRequestPath(request), "ResetAllMinMax", StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
@@ -387,32 +393,27 @@ public class HttpServer
 
     // Handles http POST requests in a REST like manner.
     // Currently the only supported base URL is http://localhost:8085/Sensor.
-    private string HandlePostRequest(HttpListenerRequest request)
+    private string HandlePostRequest(HttpListenerRequest request, out bool succeeded)
     {
         var result = new Dictionary<string, object> { ["result"] = "ok" };
+        succeeded = true;
 
         try
         {
-            if (request.Url.Segments.Length == 2)
+            if (string.Equals(GetRequestPath(request), "Sensor", StringComparison.OrdinalIgnoreCase))
             {
-                if (request.Url.Segments[1] == "Sensor")
-                {
-                    HandleSensorRequest(request, result);
-                }
-                else
-                {
-                    throw new ArgumentException("Invalid URL ('" + request.Url.Segments[1] + "'), possible values: ['Sensor']");
-                }
+                HandleSensorRequest(request, result);
             }
             else
-                throw new ArgumentException("Empty URL, possible values: ['Sensor']");
+                throw new ArgumentException("Invalid URL, possible values: ['/Sensor']");
         }
         catch (Exception e)
         {
+            succeeded = false;
             result["result"] = "fail";
-            result["message"] = e.ToString();
+            result["message"] = e.Message;
         }
-        return System.Text.Json.JsonSerializer.Serialize(result);
+        return System.Text.Json.JsonSerializer.Serialize(result, JsonOptions);
     }
 
     private bool TryRunHardwareRequest<T>(HttpListenerResponse response, Func<T> run, out T result)
@@ -463,6 +464,15 @@ public class HttpServer
         HttpListenerRequest request = context.Request;
         bool authenticated = true;
 
+        AddCorsHeaders(context.Response);
+
+        if (string.Equals(request.HttpMethod, "OPTIONS", StringComparison.OrdinalIgnoreCase))
+        {
+            context.Response.StatusCode = (int)HttpStatusCode.NoContent;
+            context.Response.Close();
+            return;
+        }
+
         if (AuthEnabled)
         {
             try
@@ -487,47 +497,58 @@ public class HttpServer
         }
         else if (authenticated)
         {
-            switch (request.HttpMethod)
+            switch (request.HttpMethod.ToUpperInvariant())
             {
                 case "POST":
                     {
-                        if (!TryRunHardwareRequest(context.Response, () => HandlePostRequest(request), out string postResult))
+                        bool succeeded = false;
+                        if (!TryRunHardwareRequest(context.Response, () => HandlePostRequest(request, out succeeded), out string postResult))
                             return;
+
+                        if (!succeeded)
+                            context.Response.StatusCode = (int)HttpStatusCode.BadRequest;
 
                         await SendResponseAsync(context.Response, postResult, "application/json");
                         break;
                     }
                 case "GET":
+                case "HEAD":
                     {
-                        string requestedFile = request.RawUrl.Substring(1);
+                        string requestedFile = GetRequestPath(request);
 
-                        if (requestedFile == "data.json")
+                        if (string.Equals(requestedFile, "data.json", StringComparison.OrdinalIgnoreCase))
                         {
                             await SendJsonAsync(context.Response, request);
                             return;
                         }
 
-                        if (requestedFile.Contains("images_icon"))
+                        if (requestedFile.StartsWith("images_icon/", StringComparison.OrdinalIgnoreCase))
                         {
-                            await ServeResourceImageAsync(context.Response, requestedFile.Replace("images_icon/", string.Empty));
+                            await ServeResourceImageAsync(context.Response, requestedFile.Substring("images_icon/".Length));
                             return;
                         }
 
-                        if (requestedFile.StartsWith("metrics?") || requestedFile == "metrics")
+                        if (string.Equals(requestedFile, "metrics", StringComparison.OrdinalIgnoreCase))
                         {
                             await SendPrometheusAsync(context.Response, request);
                             return;
                         }
 
-                        if (requestedFile.Contains("Sensor"))
+                        if (string.Equals(requestedFile, "Sensor", StringComparison.OrdinalIgnoreCase))
                         {
                             await SendJsonSensorAsync(context.Response, request);
                             return;
                         }
 
-                        if (requestedFile.Contains("ResetAllMinMax"))
+                        if (string.Equals(requestedFile, "ResetAllMinMax", StringComparison.OrdinalIgnoreCase))
                         {
                             await SendJsonAsync(context.Response, request, resetMinMax: true);
+                            return;
+                        }
+
+                        if (string.Equals(requestedFile, "api/v1/sensors", StringComparison.OrdinalIgnoreCase))
+                        {
+                            await SendApiSensorsAsync(context.Response, request);
                             return;
                         }
 
@@ -671,13 +692,7 @@ public class HttpServer
 
         json["Children"] = new List<object> { GenerateJsonForNode(_root, ref nodeIndex) };
 
-        return Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(
-            json,
-            new System.Text.Json.JsonSerializerOptions
-            {
-                NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals, // Allow "NaN"
-            }
-        ));
+        return Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(json, JsonOptions));
     }
 
     private async Task SendJsonAsync(HttpListenerResponse response, HttpListenerRequest request, bool resetMinMax = false)
@@ -696,8 +711,14 @@ public class HttpServer
         }
 
         response.AddHeader("Cache-Control", "no-cache");
-        response.AddHeader("Access-Control-Allow-Origin", "*");
         response.ContentType = "application/json";
+
+        if (request?.HttpMethod.Equals("HEAD", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            response.ContentLength64 = buffer.Length;
+            response.Close();
+            return;
+        }
 
         try
         {
@@ -915,14 +936,13 @@ public class HttpServer
             return;
 
         response.AddHeader("Cache-Control", "no-cache");
-        response.AddHeader("Access-Control-Allow-Origin", "*");
 
         // Add custom headers to inform the user what settings are in effect
         response.AddHeader("X-archivelength", prometheusSettings["archivelength"].ToString());
         response.AddHeader("X-timestamps", prometheusSettings["timestamps"].ToString());
         response.AddHeader("X-lastvalue", prometheusSettings["lastvalue"].ToString());
 
-        await SendResponseAsync(response, responseContent, "text/plain");
+        await SendResponseAsync(response, responseContent, "text/plain", request == null || !request.HttpMethod.Equals("HEAD", StringComparison.OrdinalIgnoreCase));
     }
 
     private async Task SendJsonSensorAsync(HttpListenerResponse response, HttpListenerRequest request)
@@ -931,15 +951,108 @@ public class HttpServer
             return;
 
         response.AddHeader("Cache-Control", "no-cache");
-        response.AddHeader("Access-Control-Allow-Origin", "*");
-        await SendResponseAsync(response, responseContent, "application/json");
+        await SendResponseAsync(response, responseContent, "application/json", !request.HttpMethod.Equals("HEAD", StringComparison.OrdinalIgnoreCase));
 
         string BuildResponse()
         {
             var sensorData = new Dictionary<string, object>();
-            HandleSensorRequest(request, sensorData);
-            return System.Text.Json.JsonSerializer.Serialize(sensorData);
+            try
+            {
+                HandleSensorRequest(request, sensorData);
+            }
+            catch (Exception exception)
+            {
+                sensorData["result"] = "fail";
+                sensorData["message"] = exception.Message;
+                response.StatusCode = (int)HttpStatusCode.BadRequest;
+            }
+
+            return System.Text.Json.JsonSerializer.Serialize(sensorData, JsonOptions);
         }
+    }
+
+    private async Task SendApiSensorsAsync(HttpListenerResponse response, HttpListenerRequest request)
+    {
+        if (!TryRunHardwareRequest(response, BuildApiSensorsResponse, out byte[] buffer))
+            return;
+
+        response.AddHeader("Cache-Control", "no-cache");
+        response.ContentType = "application/json";
+        response.ContentLength64 = buffer.Length;
+
+        if (request.HttpMethod.Equals("HEAD", StringComparison.OrdinalIgnoreCase))
+        {
+            response.Close();
+            return;
+        }
+
+        try
+        {
+            await response.OutputStream.WriteAsync(buffer, 0, buffer.Length);
+            response.OutputStream.Close();
+        }
+        catch (HttpListenerException)
+        { }
+
+        response.Close();
+    }
+
+    private byte[] BuildApiSensorsResponse()
+    {
+        var sensors = new List<Dictionary<string, object>>();
+        CollectApiSensors(_root, sensors);
+
+        var response = new Dictionary<string, object>
+        {
+            ["version"] = $"{_version.Major}.{_version.Minor}.{_version.Build}",
+            ["timestamp"] = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture),
+            ["sensors"] = sensors
+        };
+
+        return Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(response, JsonOptions));
+    }
+
+    private static void CollectApiSensors(Node node, List<Dictionary<string, object>> sensors)
+    {
+        if (node is SensorNode sensorNode)
+        {
+            sensors.Add(new Dictionary<string, object>
+            {
+                ["id"] = sensorNode.Sensor.Identifier.ToString(),
+                ["name"] = sensorNode.Sensor.Name,
+                ["text"] = sensorNode.Text,
+                ["type"] = sensorNode.Sensor.SensorType.ToString(),
+                ["hardware"] = sensorNode.Sensor.Hardware?.Name,
+                ["hardwareId"] = sensorNode.Sensor.Hardware?.Identifier.ToString(),
+                ["value"] = ToJsonNumber(sensorNode.Sensor.Value),
+                ["min"] = ToJsonNumber(sensorNode.Sensor.Min),
+                ["max"] = ToJsonNumber(sensorNode.Sensor.Max)
+            });
+        }
+
+        foreach (Node child in node.Nodes)
+            CollectApiSensors(child, sensors);
+    }
+
+    private static object ToJsonNumber(float? value)
+    {
+        if (!value.HasValue || float.IsNaN(value.Value) || float.IsInfinity(value.Value))
+            return null;
+
+        return value.Value;
+    }
+
+    private static string GetRequestPath(HttpListenerRequest request)
+    {
+        return Uri.UnescapeDataString(request.Url.AbsolutePath).Trim('/');
+    }
+
+    private static void AddCorsHeaders(HttpListenerResponse response)
+    {
+        response.AddHeader("Access-Control-Allow-Origin", "*");
+        response.AddHeader("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS");
+        response.AddHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+        response.AddHeader("Access-Control-Max-Age", "86400");
     }
         
     private Dictionary<string, object> GenerateJsonForNode(Node n, ref int nodeIndex)
@@ -965,9 +1078,9 @@ public class HttpServer
                 jsonNode["Max"] = sensorNode.Max;
 
                 // Unformatted values for external systems to have consistent readings, e.g. Throughput will always be measured in B/s
-                jsonNode["RawMin"] = sensorNode.Sensor.Min;
-                jsonNode["RawValue"] = sensorNode.Sensor.Value;
-                jsonNode["RawMax"] = sensorNode.Sensor.Max;
+                jsonNode["RawMin"] = ToJsonNumber(sensorNode.Sensor.Min);
+                jsonNode["RawValue"] = ToJsonNumber(sensorNode.Sensor.Value);
+                jsonNode["RawMax"] = ToJsonNumber(sensorNode.Sensor.Max);
 
                 jsonNode["ImageURL"] = "images/transparent.png";
                 break;
@@ -1109,11 +1222,17 @@ public class HttpServer
         catch { }
     }
 
-    private static async Task SendResponseAsync(HttpListenerResponse response, string content, string contentType)
+    private static async Task SendResponseAsync(HttpListenerResponse response, string content, string contentType, bool includeBody = true)
     {
         byte[] buffer = Encoding.UTF8.GetBytes(content);
         response.ContentType = contentType;
         response.ContentLength64 = buffer.Length;
+
+        if (!includeBody)
+        {
+            response.Close();
+            return;
+        }
 
         try
         {
