@@ -27,6 +27,13 @@ public class PersistentSettings : ISettings
         }
         catch
         {
+            string legacyFileName = Path.Combine(Path.GetDirectoryName(fileName), "LibreHardwareMonitor.Windows.Forms.config");
+            if (!File.Exists(fileName) && Path.GetFileName(fileName).Equals("LibreHardwareMonitor.config", System.StringComparison.OrdinalIgnoreCase) && File.Exists(legacyFileName))
+            {
+                doc.Load(legacyFileName);
+            }
+            else
+            {
             try
             {
                 File.Delete(fileName);
@@ -46,7 +53,8 @@ public class PersistentSettings : ISettings
                 }
                 catch { }
 
-                return;
+            return;
+            }
             }
         }
 
@@ -68,6 +76,21 @@ public class PersistentSettings : ISettings
                             _settings.Add(keyAttribute.Value, valueAttribute.Value);
                         }
                     }
+                }
+            }
+        }
+
+        if (Path.GetFileName(fileName).Equals("LibreHardwareMonitor.config", System.StringComparison.OrdinalIgnoreCase) && !_settings.ContainsKey("runWebServerMenuItem"))
+        {
+            string legacyFileName = Path.Combine(Path.GetDirectoryName(fileName), "LibreHardwareMonitor.Windows.Forms.config");
+            if (File.Exists(legacyFileName))
+            {
+                PersistentSettings legacySettings = new();
+                legacySettings.Load(legacyFileName);
+                foreach (string key in new[] { "runWebServerMenuItem", "listenerIp", "listenerPort", "authenticationEnabled", "authenticationUserName", "authenticationPassword" })
+                {
+                    if (legacySettings._settings.TryGetValue(key, out string value))
+                        _settings[key] = value;
                 }
             }
         }

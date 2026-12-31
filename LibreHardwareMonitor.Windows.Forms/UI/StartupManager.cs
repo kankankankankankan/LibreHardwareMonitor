@@ -19,6 +19,7 @@ namespace LibreHardwareMonitor.Windows.Forms.UI;
 public class StartupManager
 {
     private const string RegistryPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string LegacyExecutableName = "LibreHardwareMonitor.Windows.Forms.exe";
     private bool _startup;
 
     public StartupManager()
@@ -42,6 +43,12 @@ public class StartupManager
                     {
                         if (execAction.Path.Equals(Application.ExecutablePath, StringComparison.OrdinalIgnoreCase))
                             _startup = true;
+                        else if (IsLegacyExecutable(execAction.Path))
+                        {
+                            execAction.Path = Application.ExecutablePath;
+                            _startup = true;
+                            task.RegisterChanges();
+                        }
                     }
                 }
             }
@@ -55,7 +62,15 @@ public class StartupManager
                     string value = (string)registryKey?.GetValue(nameof(LibreHardwareMonitor));
 
                     if (value != null)
-                        _startup = value == Application.ExecutablePath;
+                    {
+                        if (value.Equals(Application.ExecutablePath, StringComparison.OrdinalIgnoreCase))
+                            _startup = true;
+                        else if (IsLegacyExecutable(value))
+                        {
+                            registryKey.SetValue(nameof(LibreHardwareMonitor), Application.ExecutablePath);
+                            _startup = true;
+                        }
+                    }
                 }
 
                 IsAvailable = true;
@@ -65,6 +80,13 @@ public class StartupManager
                 IsAvailable = false;
             }
         }
+    }
+
+    private static bool IsLegacyExecutable(string path)
+    {
+        return path != null &&
+            Path.GetDirectoryName(path).Equals(Path.GetDirectoryName(Application.ExecutablePath), StringComparison.OrdinalIgnoreCase) &&
+            Path.GetFileName(path).Equals(LegacyExecutableName, StringComparison.OrdinalIgnoreCase);
     }
 
     public bool IsAvailable { get; }
